@@ -1,0 +1,911 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>SHOPKART - Full-Stack E-Commerce</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script src="https://unpkg.com/react@18/umd/react.production.min.js"></script>
+  <script src="https://unpkg.com/react-dom@18/umd/react-dom.production.min.js"></script>
+  <script src="https://unpkg.com/@babel/standalone/babel.min.js"></script>
+  <style>
+    @media print {
+      .no-print { display: none !important; }
+      body { background: white !important; }
+    }
+  </style>
+</head>
+<body class="bg-gray-100 text-gray-900">
+  <div id="root"></div>
+
+  <script type="text/babel">
+    const { useState, useEffect } = React;
+
+    const CATEGORIES = ['All', 'Mobiles', 'Electronics', 'Laptops', 'Fashion'];
+    const ORDER_STEPS = ['Order Placed', 'Shipped', 'Out for Delivery', 'Delivered'];
+    const API_URL = 'http://localhost:5000/api';
+
+    function App() {
+      const [user, setUser] = useState(() => JSON.parse(localStorage.getItem('sk_user')) || null);
+      const [cart, setCart] = useState(() => JSON.parse(localStorage.getItem('sk_cart')) || []);
+      const [wishlist, setWishlist] = useState(() => JSON.parse(localStorage.getItem('sk_wishlist')) || []);
+      
+      // Live Data from MongoDB Backend
+      const [products, setProducts] = useState([]);
+      const [orders, setOrders] = useState([]);
+      const [savedAddresses, setSavedAddresses] = useState(() => JSON.parse(localStorage.getItem('sk_addresses')) || []);
+
+      const [page, setPage] = useState('home'); // 'home' | 'login' | 'details' | 'cart' | 'checkout' | 'orders' | 'wishlist' | 'admin' | 'invoice'
+      const [adminTab, setAdminTab] = useState('products');
+      const [emailInput, setEmailInput] = useState('');
+      const [nameInput, setNameInput] = useState('');
+      const [search, setSearch] = useState('');
+      const [selectedCategory, setSelectedCategory] = useState('All');
+      const [sortBy, setSortBy] = useState('featured');
+      const [selectedProductId, setSelectedProductId] = useState(null);
+      const [invoiceOrder, setInvoiceOrder] = useState(null);
+      const [toast, setToast] = useState('');
+
+      const [address, setAddress] = useState({ fullName: '', phone: '', pincode: '', street: '', city: '' });
+      const [couponCode, setCouponCode] = useState('');
+      const [discountApplied, setDiscountApplied] = useState(false);
+
+      const [reviewText, setReviewText] = useState('');
+      const [reviewRating, setReviewRating] = useState(5);
+
+      const [newProd, setNewProd] = useState({ title: '', category: 'Mobiles', price: '', mrp: '', stock: '10', image: '', desc: '' });
+
+      // Fetch Products and Orders from MongoDB on startup
+      useEffect(() => {
+        fetchProducts();
+        fetchOrders();
+      }, []);
+
+      useEffect(() => localStorage.setItem('sk_user', JSON.stringify(user)), [user]);
+      useEffect(() => localStorage.setItem('sk_cart', JSON.stringify(cart)), [cart]);
+      useEffect(() => localStorage.setItem('sk_wishlist', JSON.stringify(wishlist)), [wishlist]);
+      useEffect(() => localStorage.setItem('sk_addresses', JSON.stringify(savedAddresses)), [savedAddresses]);
+
+      const fetchProducts = async () => {
+        try {
+          const res = await fetch(`${API_URL}/products`);
+          const data = await res.json();
+          if (data.length > 0) {
+            setProducts(data);
+          } else {
+            // Seed initial products if DB is empty
+            seedInitialProducts();
+          }
+        } catch (err) {
+          showToast('Error connecting to backend server');
+        }
+      };
+
+      const seedInitialProducts = async () => {
+        const defaults = [
+          {
+            title: 'Apple iPhone 16 Pro (256 GB) - Natural Titanium',
+            category: 'Mobiles',
+            price: 119900,
+            mrp: 129900,
+            stock: 5,
+            rating: 4.8,
+            image: 'https://images.unsplash.com/photo-1695048133142-1a20484d2569?auto=format&fit=crop&w=500&q=80',
+            desc: 'A18 Pro chip, 48MP Fusion camera, 6.3-inch Super Retina XDR display with ProMotion.',
+            reviews: [{ user: 'Karthik R.', rating: 5, text: 'Camera quality and battery life are phenomenal!' }]
+          },
+          {
+            title: 'Sony WH-1000XM5 Wireless Noise Cancelling Headphones',
+            category: 'Electronics',
+            price: 26990,
+            mrp: 34990,
+            stock: 8,
+            rating: 4.7,
+            image: 'https://images.unsplash.com/photo-1618366712010-f4ae9c647dcb?auto=format&fit=crop&w=500&q=80',
+            desc: 'Industry-leading noise cancellation, 30-hour battery life, crystal clear hands-free calling.',
+            reviews: [{ user: 'Priya M.', rating: 5, text: 'Best ANC headphones for flights and office work.' }]
+          },
+          {
+            title: 'MacBook Air M3 (13-inch, 16GB RAM, 512GB SSD)',
+            category: 'Laptops',
+            price: 134900,
+            mrp: 144900,
+            stock: 3,
+            rating: 4.9,
+            image: 'https://images.unsplash.com/photo-1517336714731-489689fd1ca8?auto=format&fit=crop&w=500&q=80',
+            desc: 'Supercharged by the M3 chip, up to 18 hours of battery life, Liquid Retina display.',
+            reviews: [{ user: 'Arjun S.', rating: 5, text: 'Featherlight and blazing fast for coding and editing.' }]
+          }
+        ];
+        for (let p of defaults) {
+          await fetch(`${API_URL}/products`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify(p)
+          });
+        }
+        fetchProducts();
+      };
+
+      const fetchOrders = async () => {
+        try {
+          const res = await fetch(`${API_URL}/orders`);
+          const data = await res.json();
+          setOrders(data);
+        } catch (err) {
+          console.error(err);
+        }
+      };
+
+      const showToast = (msg) => {
+        setToast(msg);
+        setTimeout(() => setToast(''), 2500);
+      };
+
+      const handleLogin = (e) => {
+        e.preventDefault();
+        if (!emailInput) return;
+        setUser({ name: nameInput || emailInput.split('@')[0], email: emailInput });
+        showToast('Signed in successfully!');
+        setPage('home');
+      };
+
+      const addToCart = (product) => {
+        const stockAvailable = product.stock ?? 10;
+        if (stockAvailable <= 0) {
+          showToast('Sorry, this item is out of stock!');
+          return;
+        }
+        setCart((prev) => {
+          const existing = prev.find((item) => item._id === product._id || item.id === product.id);
+          if (existing) {
+            if (existing.qty >= stockAvailable) {
+              showToast(`Only ${stockAvailable} units available in stock!`);
+              return prev;
+            }
+            showToast('Updated quantity in Cart');
+            return prev.map((item) => (item._id === product._id || item.id === product.id) ? { ...item, qty: item.qty + 1 } : item);
+          }
+          showToast('Added to Cart');
+          return [...prev, { ...product, qty: 1 }];
+        });
+      };
+
+      const toggleWishlist = (product) => {
+        const exists = wishlist.some((item) => item._id === product._id || item.id === product.id);
+        if (exists) {
+          setWishlist(wishlist.filter((item) => item._id !== product._id && item.id !== product.id));
+          showToast('Removed from Wishlist');
+        } else {
+          setWishlist([...wishlist, product]);
+          showToast('Saved to Wishlist ♥');
+        }
+      };
+
+      const updateQty = (id, delta) => {
+        const prod = products.find((p) => p._id === id || p.id === id);
+        const maxStock = prod?.stock ?? 10;
+        setCart((prev) =>
+          prev.map((item) => {
+            if (item._id !== id && item.id !== id) return item;
+            const nextQty = item.qty + delta;
+            if (nextQty > maxStock) {
+              showToast(`Max available stock is ${maxStock}`);
+              return item;
+            }
+            return { ...item, qty: nextQty };
+          }).filter((item) => item.qty > 0)
+        );
+      };
+
+      const buyNow = (product) => {
+        addToCart(product);
+        if (savedAddresses.length > 0 && !address.fullName) {
+          setAddress(savedAddresses[0]);
+        }
+        setPage(user ? 'checkout' : 'login');
+      };
+
+      const applyCoupon = () => {
+        if (couponCode.trim().toUpperCase() === 'SAVE10') {
+          setDiscountApplied(true);
+          showToast('Coupon SAVE10 applied! 10% OFF');
+        } else {
+          showToast('Invalid coupon. Try SAVE10');
+        }
+      };
+
+      const cartCount = cart.reduce((sum, item) => sum + item.qty, 0);
+      const subtotal = cart.reduce((sum, item) => sum + item.price * item.qty, 0);
+      const discountAmount = discountApplied ? Math.round(subtotal * 0.1) : 0;
+      const finalTotal = subtotal - discountAmount;
+
+      const handlePlaceOrder = async (e) => {
+        e.preventDefault();
+        const isDuplicateAddr = savedAddresses.some(
+          (a) => a.street === address.street && a.pincode === address.pincode
+        );
+        if (!isDuplicateAddr) {
+          setSavedAddresses([address, ...savedAddresses]);
+        }
+
+        const newOrder = {
+          id: 'ORD-' + Math.floor(100000 + Math.random() * 900000),
+          date: new Date().toLocaleDateString('en-IN'),
+          items: [...cart],
+          subtotal,
+          discount: discountAmount,
+          total: finalTotal,
+          address: { ...address },
+          status: 'Order Placed'
+        };
+
+        try {
+          const res = await fetch(`${API_URL}/orders`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify(newOrder)
+          });
+          if (res.ok) {
+            const savedOrder = await res.json();
+            setOrders([savedOrder, ...orders]);
+            setCart([]);
+            setDiscountApplied(false);
+            setCouponCode('');
+            showToast('Order saved to MongoDB successfully!');
+            setPage('orders');
+          }
+        } catch (err) {
+          showToast('Failed to place order on backend');
+        }
+      };
+
+      const updateOrderStatus = async (orderId, newStatus) => {
+        try {
+          const res = await fetch(`${API_URL}/orders/${orderId}`, {
+            method: 'PATCH',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ status: newStatus })
+          });
+          if (res.ok) {
+            fetchOrders();
+            showToast(`Order status updated to "${newStatus}"`);
+          }
+        } catch (err) {
+          showToast('Failed to update status');
+        }
+      };
+
+      const handleAddProduct = async (e) => {
+        e.preventDefault();
+        if (!newProd.title || !newProd.price || !newProd.image) return;
+        const productToAdd = {
+          title: newProd.title,
+          category: newProd.category,
+          price: Number(newProd.price),
+          mrp: Number(newProd.mrp) || Math.round(Number(newProd.price) * 1.2),
+          stock: Number(newProd.stock) || 10,
+          rating: 4.5,
+          image: newProd.image,
+          desc: newProd.desc || 'No description provided.',
+          reviews: []
+        };
+
+        try {
+          const res = await fetch(`${API_URL}/products`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify(productToAdd)
+          });
+          if (res.ok) {
+            fetchProducts();
+            setNewProd({ title: '', category: 'Mobiles', price: '', mrp: '', stock: '10', image: '', desc: '' });
+            showToast('Product added to MongoDB!');
+          }
+        } catch (err) {
+          showToast('Failed to add product');
+        }
+      };
+
+      const handleDeleteProduct = async (id) => {
+        try {
+          const res = await fetch(`${API_URL}/products/${id}`, { method: 'DELETE' });
+          if (res.ok) {
+            fetchProducts();
+            showToast('Product deleted from MongoDB');
+          }
+        } catch (err) {
+          showToast('Failed to delete');
+        }
+      };
+
+      const filteredProducts = products
+        .filter((p) => selectedCategory === 'All' || p.category === selectedCategory)
+        .filter((p) =>
+          p.title.toLowerCase().includes(search.toLowerCase()) ||
+          p.category.toLowerCase().includes(search.toLowerCase())
+        )
+        .sort((a, b) => {
+          if (sortBy === 'price-low') return a.price - b.price;
+          if (sortBy === 'price-high') return b.price - a.price;
+          if (sortBy === 'rating') return b.rating - a.rating;
+          return 0;
+        });
+
+      const selectedProduct = products.find((p) => p._id === selectedProductId || p.id === selectedProductId);
+      const totalRevenue = orders
+        .filter((o) => o.status !== 'Cancelled')
+        .reduce((sum, o) => sum + o.total, 0);
+
+      return (
+        <div className="min-h-screen flex flex-col">
+          {toast && (
+            <div className="no-print fixed bottom-5 right-5 bg-slate-900 text-amber-400 border border-amber-400 px-5 py-3 rounded-lg shadow-xl z-50 font-semibold text-sm">
+              {toast}
+            </div>
+          )}
+
+          {/* NAVBAR */}
+          <nav className="no-print bg-slate-900 text-white px-6 py-3 flex flex-wrap items-center justify-between gap-4 sticky top-0 z-40 shadow">
+            <button onClick={() => { setPage('home'); setSelectedCategory('All'); }} className="text-2xl font-extrabold tracking-wide text-amber-400">
+              SHOPKART <span className="text-xs bg-green-600 text-white px-2 py-0.5 rounded font-normal">MongoDB Live</span>
+            </button>
+
+            <div className="flex-1 max-w-xl">
+              <input
+                type="text"
+                value={search}
+                onChange={(e) => { setSearch(e.target.value); setPage('home'); }}
+                placeholder="Search products..."
+                className="w-full px-4 py-2 rounded text-black bg-white outline-none text-sm"
+              />
+            </div>
+
+            <div className="flex items-center space-x-5 text-sm font-medium">
+              {user ? (
+                <button onClick={() => { setUser(null); showToast('Signed out'); }} className="hover:text-amber-400 text-left">
+                  <div className="text-xs text-gray-300">Hello, {user.name}</div>
+                  <div className="font-bold">Sign Out</div>
+                </button>
+              ) : (
+                <button onClick={() => setPage('login')} className="hover:text-amber-400 text-left">
+                  <div className="text-xs text-gray-300">Hello, Sign in</div>
+                  <div className="font-bold">Account & Lists</div>
+                </button>
+              )}
+
+              <button onClick={() => setPage('admin')} className="hover:text-amber-400 text-left">
+                <div className="text-xs text-gray-300">Dashboard</div>
+                <div className="font-bold text-amber-400">Admin Panel</div>
+              </button>
+
+              <button onClick={() => setPage('wishlist')} className="hover:text-amber-400 text-left">
+                <div className="text-xs text-gray-300">Saved</div>
+                <div className="font-bold">Wishlist ({wishlist.length})</div>
+              </button>
+
+              <button onClick={() => setPage('orders')} className="hover:text-amber-400 text-left">
+                <div className="text-xs text-gray-300">Returns</div>
+                <div className="font-bold">& Orders ({orders.length})</div>
+              </button>
+
+              <button onClick={() => setPage('cart')} className="bg-amber-500 text-slate-900 px-3.5 py-2 rounded font-bold hover:bg-amber-400">
+                Cart ({cartCount})
+              </button>
+            </div>
+          </nav>
+
+          {/* CATEGORY BAR */}
+          <div className="no-print bg-slate-800 text-white px-6 py-2 flex flex-wrap items-center justify-between gap-3 text-sm">
+            <div className="flex items-center space-x-2 overflow-x-auto">
+              {CATEGORIES.map((cat) => (
+                <button
+                  key={cat}
+                  onClick={() => { setSelectedCategory(cat); setPage('home'); }}
+                  className={`px-3 py-1 rounded font-medium transition ${
+                    selectedCategory === cat && page === 'home' ? 'bg-amber-400 text-slate-900 font-bold' : 'hover:bg-slate-700'
+                  }`}
+                >
+                  {cat}
+                </button>
+              ))}
+            </div>
+            {page === 'home' && (
+              <div className="flex items-center space-x-2">
+                <span className="text-gray-300 text-xs">Sort by:</span>
+                <select value={sortBy} onChange={(e) => setSortBy(e.target.value)} className="bg-slate-700 text-white text-xs px-2.5 py-1.5 rounded outline-none">
+                  <option value="featured">Featured</option>
+                  <option value="price-low">Price: Low to High</option>
+                  <option value="price-high">Price: High to Low</option>
+                  <option value="rating">Customer Rating</option>
+                </select>
+              </div>
+            )}
+          </div>
+
+          {/* 1. LOGIN */}
+          {page === 'login' && (
+            <div className="flex justify-center items-center py-16 px-4">
+              <form onSubmit={handleLogin} className="bg-white p-8 rounded-lg shadow-md w-full max-w-md border">
+                <h2 className="text-2xl font-bold mb-6">Sign in to Shopkart</h2>
+                <label className="block text-sm font-medium mb-1">Your Name</label>
+                <input type="text" required value={nameInput} onChange={(e) => setNameInput(e.target.value)} placeholder="Yuva" className="w-full p-2.5 border rounded mb-4" />
+                <label className="block text-sm font-medium mb-1">Email address</label>
+                <input type="email" required value={emailInput} onChange={(e) => setEmailInput(e.target.value)} placeholder="you@example.com" className="w-full p-2.5 border rounded mb-4" />
+                <button type="submit" className="w-full bg-amber-400 hover:bg-amber-500 text-slate-900 font-bold py-2.5 rounded">Continue</button>
+              </form>
+            </div>
+          )}
+
+          {/* 2. HOME */}
+          {page === 'home' && (
+            <div className="max-w-7xl mx-auto p-6 w-full">
+              <div className="bg-gradient-to-r from-slate-800 to-slate-900 text-white rounded-xl p-8 mb-8 shadow flex justify-between items-center">
+                <div>
+                  <h1 className="text-3xl font-bold mb-2">Connected to MongoDB Database</h1>
+                  <p className="text-amber-400">Use promo code <span className="bg-amber-400 text-slate-900 px-2 py-0.5 rounded font-bold">SAVE10</span> at checkout for 10% off!</p>
+                </div>
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-6">
+                {filteredProducts.map((product) => {
+                  const prodId = product._id || product.id;
+                  const isWished = wishlist.some((item) => (item._id || item.id) === prodId);
+                  const discountPct = product.mrp ? Math.round(((product.mrp - product.price) / product.mrp) * 100) : 10;
+                  const stockLeft = product.stock ?? 10;
+                  return (
+                    <div key={prodId} className="bg-white rounded-lg shadow p-4 flex flex-col justify-between hover:shadow-lg transition relative">
+                      <button
+                        onClick={() => toggleWishlist(product)}
+                        className={`absolute top-6 right-6 w-8 h-8 rounded-full bg-white shadow flex items-center justify-center text-lg ${isWished ? 'text-red-500' : 'text-gray-400 hover:text-red-500'}`}
+                      >
+                        ♥
+                      </button>
+
+                      <div onClick={() => { setSelectedProductId(prodId); setPage('details'); }} className="cursor-pointer">
+                        <img src={product.image} alt={product.title} className="w-full h-48 object-cover rounded mb-4" />
+                        <div className="flex justify-between items-center">
+                          <span className="text-xs bg-blue-100 text-blue-800 px-2 py-0.5 rounded font-semibold">{product.category}</span>
+                          {stockLeft <= 3 && stockLeft > 0 && <span className="text-xs text-red-600 font-bold">Only {stockLeft} left!</span>}
+                          {stockLeft === 0 && <span className="text-xs bg-red-100 text-red-700 px-2 py-0.5 rounded font-bold">Out of Stock</span>}
+                        </div>
+                        <h3 className="font-semibold text-base mt-2 hover:text-amber-600 line-clamp-2">{product.title}</h3>
+                        <div className="text-sm text-amber-500 font-bold mt-1">★ {product.rating || 4.5}</div>
+                        <div className="mt-2 flex items-baseline space-x-2">
+                          <span className="text-xl font-bold">₹{product.price.toLocaleString('en-IN')}</span>
+                          {product.mrp && <span className="text-xs text-gray-400 line-through">₹{product.mrp.toLocaleString('en-IN')}</span>}
+                          <span className="text-xs text-green-600 font-bold">{discountPct}% off</span>
+                        </div>
+                      </div>
+
+                      <div className="mt-4 space-y-2">
+                        <button
+                          disabled={stockLeft === 0}
+                          onClick={() => addToCart(product)}
+                          className="w-full bg-amber-400 hover:bg-amber-500 disabled:bg-gray-300 text-slate-900 font-semibold py-2 rounded text-sm"
+                        >
+                          {stockLeft === 0 ? 'Out of Stock' : 'Add to Cart'}
+                        </button>
+                        <button
+                          disabled={stockLeft === 0}
+                          onClick={() => buyNow(product)}
+                          className="w-full bg-orange-500 hover:bg-orange-600 disabled:bg-gray-200 text-white font-semibold py-2 rounded text-sm"
+                        >
+                          Buy Now
+                        </button>
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            </div>
+          )}
+
+          {/* 3. ADMIN PANEL */}
+          {page === 'admin' && (
+            <div className="max-w-5xl mx-auto p-6 w-full space-y-6">
+              <div className="flex flex-wrap justify-between items-center gap-4">
+                <div>
+                  <h1 className="text-2xl font-bold">Admin Dashboard (MongoDB)</h1>
+                  <p className="text-sm text-gray-600">Total Revenue: <strong className="text-green-600">₹{totalRevenue.toLocaleString('en-IN')}</strong> • Total Orders: <strong>{orders.length}</strong></p>
+                </div>
+                <div className="flex space-x-2">
+                  <button
+                    onClick={() => setAdminTab('products')}
+                    className={`px-4 py-2 rounded font-semibold text-sm ${adminTab === 'products' ? 'bg-amber-400 text-slate-900' : 'bg-white border'}`}
+                  >
+                    Manage Products ({products.length})
+                  </button>
+                  <button
+                    onClick={() => setAdminTab('orders')}
+                    className={`px-4 py-2 rounded font-semibold text-sm ${adminTab === 'orders' ? 'bg-amber-400 text-slate-900' : 'bg-white border'}`}
+                  >
+                    Manage Orders ({orders.length})
+                  </button>
+                  <button onClick={() => setPage('home')} className="bg-slate-800 text-white px-4 py-2 rounded font-semibold text-sm">Back to Store</button>
+                </div>
+              </div>
+
+              {adminTab === 'products' ? (
+                <>
+                  <form onSubmit={handleAddProduct} className="bg-white p-6 rounded-lg shadow space-y-4">
+                    <h2 className="text-lg font-bold">Add New Product to Database</h2>
+                    <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                      <input type="text" required placeholder="Product Title" value={newProd.title} onChange={(e) => setNewProd({...newProd, title: e.target.value})} className="border p-2.5 rounded text-sm" />
+                      <select value={newProd.category} onChange={(e) => setNewProd({...newProd, category: e.target.value})} className="border p-2.5 rounded text-sm">
+                        {CATEGORIES.filter(c => c !== 'All').map(c => <option key={c} value={c}>{c}</option>)}
+                      </select>
+                      <input type="number" required placeholder="Selling Price (₹)" value={newProd.price} onChange={(e) => setNewProd({...newProd, price: e.target.value})} className="border p-2.5 rounded text-sm" />
+                      <input type="number" placeholder="MRP Price (₹)" value={newProd.mrp} onChange={(e) => setNewProd({...newProd, mrp: e.target.value})} className="border p-2.5 rounded text-sm" />
+                      <input type="number" required placeholder="Stock Quantity" value={newProd.stock} onChange={(e) => setNewProd({...newProd, stock: e.target.value})} className="border p-2.5 rounded text-sm" />
+                      <input type="url" required placeholder="Image URL" value={newProd.image} onChange={(e) => setNewProd({...newProd, image: e.target.value})} className="border p-2.5 rounded text-sm" />
+                    </div>
+                    <textarea placeholder="Product description..." value={newProd.desc} onChange={(e) => setNewProd({...newProd, desc: e.target.value})} className="border p-2.5 rounded text-sm w-full" rows="2"></textarea>
+                    <button type="submit" className="bg-amber-500 hover:bg-amber-600 font-bold px-6 py-2.5 rounded text-slate-900">Save Product to MongoDB</button>
+                  </form>
+
+                  <div className="bg-white p-6 rounded-lg shadow">
+                    <h2 className="text-lg font-bold mb-4">Database Inventory ({products.length})</h2>
+                    <div className="space-y-3">
+                      {products.map(p => (
+                        <div key={p._id || p.id} className="flex items-center justify-between border-b pb-3">
+                          <div className="flex items-center space-x-4">
+                            <img src={p.image} alt={p.title} className="w-14 h-14 object-cover rounded" />
+                            <div>
+                              <h4 className="font-semibold text-sm">{p.title}</h4>
+                              <span className="text-xs text-gray-500">₹{p.price.toLocaleString('en-IN')} • {p.category} • Stock: <strong>{p.stock ?? 10}</strong></span>
+                            </div>
+                          </div>
+                          <button onClick={() => handleDeleteProduct(p._id || p.id)} className="bg-red-500 hover:bg-red-600 text-white px-3 py-1.5 rounded text-xs font-bold">Delete</button>
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+                </>
+              ) : (
+                <div className="bg-white p-6 rounded-lg shadow space-y-4">
+                  <h2 className="text-lg font-bold">MongoDB Orders Management</h2>
+                  {orders.length === 0 ? (
+                    <p className="text-gray-500 text-sm">No orders found in database.</p>
+                  ) : (
+                    orders.map((ord) => (
+                      <div key={ord._id || ord.id} className="border rounded-lg p-4 flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4">
+                        <div>
+                          <div className="font-bold text-sm">{ord.id} — ₹{ord.total.toLocaleString('en-IN')}</div>
+                          <div className="text-xs text-gray-600">Customer: {ord.address?.fullName} ({ord.address?.city}) • {ord.date}</div>
+                          <div className="text-xs text-gray-500 mt-1">{ord.items?.map(i => `${i.title} (×${i.qty})`).join(', ')}</div>
+                        </div>
+                        <div className="flex items-center space-x-2">
+                          <span className="text-xs font-semibold">Status:</span>
+                          <select
+                            value={ord.status}
+                            onChange={(e) => updateOrderStatus(ord.id, e.target.value)}
+                            className="border rounded px-2.5 py-1.5 text-xs font-bold bg-gray-50"
+                          >
+                            <option value="Order Placed">Order Placed</option>
+                            <option value="Shipped">Shipped</option>
+                            <option value="Out for Delivery">Out for Delivery</option>
+                            <option value="Delivered">Delivered</option>
+                            <option value="Cancelled">Cancelled</option>
+                          </select>
+                        </div>
+                      </div>
+                    ))
+                  )}
+                </div>
+              )}
+            </div>
+          )}
+
+          {/* 4. PRODUCT DETAILS */}
+          {page === 'details' && selectedProduct && (
+            <div className="max-w-5xl mx-auto p-6 w-full space-y-6">
+              <button onClick={() => setPage('home')} className="text-blue-600 hover:underline inline-block">← Back to results</button>
+              <div className="bg-white rounded-xl shadow p-6 grid grid-cols-1 md:grid-cols-2 gap-8">
+                <img src={selectedProduct.image} alt={selectedProduct.title} className="w-full h-80 object-cover rounded-lg" />
+                <div>
+                  <span className="text-xs bg-gray-200 px-2 py-1 rounded font-semibold">{selectedProduct.category}</span>
+                  <h1 className="text-2xl font-bold mt-2">{selectedProduct.title}</h1>
+                  <div className="text-amber-500 font-bold mt-1">★ {selectedProduct.rating || 4.5} Ratings</div>
+                  <hr className="my-4" />
+                  <div className="flex items-baseline space-x-3">
+                    <span className="text-3xl font-bold text-gray-900">₹{selectedProduct.price.toLocaleString('en-IN')}</span>
+                    {selectedProduct.mrp && <span className="text-sm text-gray-400 line-through">MRP ₹{selectedProduct.mrp.toLocaleString('en-IN')}</span>}
+                  </div>
+                  <p className={`text-sm font-semibold mt-1 ${(selectedProduct.stock ?? 10) > 0 ? 'text-green-600' : 'text-red-600'}`}>
+                    {(selectedProduct.stock ?? 10) > 0 ? `In Stock (${selectedProduct.stock ?? 10} available) • Free Delivery` : 'Currently Out of Stock'}
+                  </p>
+                  <p className="text-gray-600 mt-4">{selectedProduct.desc}</p>
+                  <div className="mt-6 flex space-x-3">
+                    <button disabled={(selectedProduct.stock ?? 10) === 0} onClick={() => addToCart(selectedProduct)} className="flex-1 bg-amber-400 hover:bg-amber-500 disabled:bg-gray-300 text-slate-900 font-bold py-3 rounded-lg">Add to Cart</button>
+                    <button disabled={(selectedProduct.stock ?? 10) === 0} onClick={() => buyNow(selectedProduct)} className="flex-1 bg-orange-500 hover:bg-orange-600 disabled:bg-gray-200 text-white font-bold py-3 rounded-lg">Buy Now</button>
+                    <button onClick={() => toggleWishlist(selectedProduct)} className="px-4 border rounded-lg text-xl hover:bg-gray-50">♥</button>
+                  </div>
+                </div>
+              </div>
+            </div>
+          )}
+
+          {/* 5. WISHLIST */}
+          {page === 'wishlist' && (
+            <div className="max-w-5xl mx-auto p-6 w-full">
+              <h1 className="text-2xl font-bold mb-6">Your Wishlist ({wishlist.length})</h1>
+              {wishlist.length === 0 ? (
+                <div className="bg-white p-8 rounded-lg shadow text-center">
+                  <p className="text-gray-600 mb-4">Your Wishlist is empty.</p>
+                  <button onClick={() => setPage('home')} className="bg-amber-400 px-6 py-2 rounded font-bold">Explore Products</button>
+                </div>
+              ) : (
+                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-6">
+                  {wishlist.map((product) => (
+                    <div key={product._id || product.id} className="bg-white p-4 rounded-lg shadow flex flex-col justify-between">
+                      <div>
+                        <img src={product.image} alt={product.title} className="w-full h-44 object-cover rounded mb-3" />
+                        <h3 className="font-semibold">{product.title}</h3>
+                        <div className="text-lg font-bold mt-1">₹{product.price.toLocaleString('en-IN')}</div>
+                      </div>
+                      <div className="mt-4 flex space-x-2">
+                        <button onClick={() => { addToCart(product); toggleWishlist(product); }} className="flex-1 bg-amber-400 py-2 rounded font-semibold text-sm">Move to Cart</button>
+                        <button onClick={() => toggleWishlist(product)} className="px-3 border rounded text-sm text-red-600">Remove</button>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
+          )}
+
+          {/* 6. CART */}
+          {page === 'cart' && (
+            <div className="max-w-5xl mx-auto p-6 w-full">
+              <h1 className="text-2xl font-bold mb-6">Shopping Cart</h1>
+              {cart.length === 0 ? (
+                <div className="bg-white p-8 rounded-lg shadow text-center">
+                  <p className="text-gray-600 mb-4">Your Shopkart Cart is empty.</p>
+                  <button onClick={() => setPage('home')} className="bg-amber-400 px-6 py-2 rounded font-bold">Continue Shopping</button>
+                </div>
+              ) : (
+                <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
+                  <div className="md:col-span-2 space-y-4">
+                    {cart.map((item) => (
+                      <div key={item._id || item.id} className="bg-white p-4 rounded-lg shadow flex items-center justify-between">
+                        <div className="flex items-center space-x-4">
+                          <img src={item.image} alt={item.title} className="w-20 h-20 object-cover rounded" />
+                          <div>
+                            <h3 className="font-semibold">{item.title}</h3>
+                            <div className="font-bold text-lg">₹{item.price.toLocaleString('en-IN')}</div>
+                          </div>
+                        </div>
+                        <div className="flex items-center space-x-3">
+                          <button onClick={() => updateQty(item._id || item.id, -1)} className="px-3 py-1 bg-gray-200 rounded font-bold">-</button>
+                          <span className="font-bold">{item.qty}</span>
+                          <button onClick={() => updateQty(item._id || item.id, 1)} className="px-3 py-1 bg-gray-200 rounded font-bold">+</button>
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                  <div className="bg-white p-6 rounded-lg shadow h-fit">
+                    <h2 className="text-lg font-bold mb-4">Price Details</h2>
+                    <div className="flex justify-between mb-2"><span>Items ({cartCount}):</span><span>₹{subtotal.toLocaleString('en-IN')}</span></div>
+                    {discountApplied && (
+                      <div className="flex justify-between mb-2 text-green-600 font-semibold"><span>Coupon (SAVE10):</span><span>-₹{discountAmount.toLocaleString('en-IN')}</span></div>
+                    )}
+                    <div className="flex justify-between mb-2 text-green-600"><span>Delivery Charges:</span><span>FREE</span></div>
+
+                    <div className="flex space-x-2 my-4">
+                      <input type="text" value={couponCode} onChange={(e) => setCouponCode(e.target.value)} placeholder="Promo code (SAVE10)" className="border rounded px-3 py-1.5 text-sm flex-1 uppercase" />
+                      <button onClick={applyCoupon} className="bg-slate-800 text-white px-3 py-1.5 rounded text-sm font-semibold">Apply</button>
+                    </div>
+
+                    <hr className="my-3" />
+                    <div className="flex justify-between text-xl font-bold mb-6"><span>Total Amount:</span><span>₹{finalTotal.toLocaleString('en-IN')}</span></div>
+                    <button
+                      onClick={() => {
+                        if (!user) return setPage('login');
+                        if (savedAddresses.length > 0 && !address.fullName) setAddress(savedAddresses[0]);
+                        setPage('checkout');
+                      }}
+                      className="w-full bg-amber-400 hover:bg-amber-500 font-bold py-3 rounded-lg"
+                    >
+                      {user ? 'Proceed to Buy' : 'Sign in to Checkout'}
+                    </button>
+                  </div>
+                </div>
+              )}
+            </div>
+          )}
+
+          {/* 7. CHECKOUT */}
+          {page === 'checkout' && (
+            <div className="max-w-3xl mx-auto p-6 w-full space-y-6">
+              <h1 className="text-2xl font-bold">Delivery Address & Payment</h1>
+
+              {savedAddresses.length > 0 && (
+                <div className="bg-white p-4 rounded-lg shadow">
+                  <h3 className="text-sm font-bold mb-2 text-gray-700">Saved Addresses (Click to select):</h3>
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                    {savedAddresses.map((addr, idx) => (
+                      <div
+                        key={idx}
+                        onClick={() => setAddress(addr)}
+                        className={`p-3 border rounded cursor-pointer text-xs ${address.street === addr.street && address.pincode === addr.pincode ? 'border-amber-500 bg-amber-50' : 'hover:bg-gray-50'}`}
+                      >
+                        <div className="font-bold">{addr.fullName} ({addr.phone})</div>
+                        <div>{addr.street}, {addr.city} - {addr.pincode}</div>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              )}
+
+              <form onSubmit={handlePlaceOrder} className="bg-white p-6 rounded-lg shadow space-y-4">
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                  <input type="text" required placeholder="Full Name" value={address.fullName} onChange={(e) => setAddress({ ...address, fullName: e.target.value })} className="p-2.5 border rounded" />
+                  <input type="tel" required placeholder="Mobile Number" value={address.phone} onChange={(e) => setAddress({ ...address, phone: e.target.value })} className="p-2.5 border rounded" />
+                  <input type="text" required placeholder="Pincode" value={address.pincode} onChange={(e) => setAddress({ ...address, pincode: e.target.value })} className="p-2.5 border rounded" />
+                  <input type="text" required placeholder="City / State" value={address.city} onChange={(e) => setAddress({ ...address, city: e.target.value })} className="p-2.5 border rounded" />
+                </div>
+                <input type="text" required placeholder="House No., Building, Street, Area" value={address.street} onChange={(e) => setAddress({ ...address, street: e.target.value })} className="w-full p-2.5 border rounded" />
+                <div className="bg-gray-50 p-4 rounded border mt-4 space-y-2">
+                  <h3 className="font-bold mb-2">Select Payment Method</h3>
+                  <label className="flex items-center space-x-2"><input type="radio" name="payment" defaultChecked /><span>UPI / Credit Card / COD</span></label>
+                </div>
+                <div className="flex justify-between items-center pt-4 border-t">
+                  <div className="text-xl font-bold">Payable: ₹{finalTotal.toLocaleString('en-IN')}</div>
+                  <button type="submit" className="bg-orange-500 hover:bg-orange-600 text-white font-bold px-8 py-3 rounded-lg">Place Order (Save to DB)</button>
+                </div>
+              </form>
+            </div>
+          )}
+
+          {/* 8. ORDERS */}
+          {page === 'orders' && (
+            <div className="max-w-4xl mx-auto p-6 w-full">
+              <h1 className="text-2xl font-bold mb-6">Your Orders (MongoDB)</h1>
+              {orders.length === 0 ? (
+                <div className="bg-white p-8 rounded-lg shadow text-center">
+                  <p className="text-gray-600 mb-4">No orders in database yet.</p>
+                  <button onClick={() => setPage('home')} className="bg-amber-400 px-6 py-2 rounded font-bold">Start Shopping</button>
+                </div>
+              ) : (
+                <div className="space-y-6">
+                  {orders.map((order) => {
+                    const isCancelled = order.status === 'Cancelled';
+                    const currentStepIdx = ORDER_STEPS.indexOf(order.status);
+                    return (
+                      <div key={order._id || order.id} className={`bg-white p-6 rounded-lg shadow border-l-4 ${isCancelled ? 'border-red-500' : 'border-green-500'}`}>
+                        <div className="flex flex-wrap justify-between items-start gap-4 mb-4">
+                          <div>
+                            <span className="text-xs text-gray-500">ORDER ID: {order.id} • Placed on {order.date}</span>
+                            <div className={`font-bold text-lg ${isCancelled ? 'text-red-600' : 'text-green-600'}`}>
+                              {isCancelled ? '✕ Order Cancelled' : `✓ ${order.status}`}
+                            </div>
+                          </div>
+                          <div className="text-right space-y-1">
+                            <div className="text-lg font-bold">Total: ₹{order.total.toLocaleString('en-IN')}</div>
+                            <div className="flex justify-end space-x-3 text-xs font-semibold">
+                              <button onClick={() => { setInvoiceOrder(order); setPage('invoice'); }} className="text-blue-600 hover:underline">View Tax Invoice</button>
+                              {!isCancelled && order.status !== 'Delivered' && (
+                                <button onClick={() => updateOrderStatus(order.id, 'Cancelled')} className="text-red-600 hover:underline">Cancel Order</button>
+                              )}
+                            </div>
+                          </div>
+                        </div>
+
+                        {!isCancelled && (
+                          <div className="my-5 bg-gray-50 p-4 rounded-lg border">
+                            <div className="grid grid-cols-4 gap-2 text-center text-xs font-semibold">
+                              {ORDER_STEPS.map((step, idx) => {
+                                const completed = idx <= currentStepIdx;
+                                return (
+                                  <div key={step} className="flex flex-col items-center">
+                                    <div className={`w-6 h-6 rounded-full flex items-center justify-center mb-1 text-white ${completed ? 'bg-green-600' : 'bg-gray-300'}`}>
+                                      {completed ? '✓' : idx + 1}
+                                    </div>
+                                    <span className={completed ? 'text-green-700' : 'text-gray-400'}>{step}</span>
+                                  </div>
+                                );
+                              })}
+                            </div>
+                          </div>
+                        )}
+
+                        <div className="text-sm text-gray-600 mb-3">
+                          Delivering to: <strong>{order.address?.fullName}</strong>, {order.address?.street}, {order.address?.city} - {order.address?.pincode}
+                        </div>
+                        <div className="space-y-2 border-t pt-3">
+                          {order.items?.map((item) => (
+                            <div key={item._id || item.id} className="flex justify-between text-sm">
+                              <span>{item.title} × {item.qty}</span>
+                              <span>₹{(item.price * item.qty).toLocaleString('en-IN')}</span>
+                            </div>
+                          ))}
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              )}
+            </div>
+          )}
+
+          {/* 9. INVOICE */}
+          {page === 'invoice' && invoiceOrder && (
+            <div className="max-w-3xl mx-auto p-6 w-full">
+              <div className="no-print flex justify-between items-center mb-4">
+                <button onClick={() => setPage('orders')} className="text-blue-600 hover:underline text-sm font-semibold">← Back to Orders</button>
+                <button onClick={() => window.print()} className="bg-slate-900 text-white px-5 py-2 rounded font-bold text-sm hover:bg-slate-800">Print / Save PDF Invoice</button>
+              </div>
+
+              <div className="bg-white p-8 rounded-lg shadow border">
+                <div className="flex justify-between items-start border-b pb-6">
+                  <div>
+                    <h1 className="text-3xl font-extrabold text-slate-900">SHOPKART</h1>
+                    <p className="text-xs text-gray-500 mt-1">Tax Invoice / Bill of Supply (MongoDB)</p>
+                    <p className="text-xs text-gray-500">GSTIN: 33AABCS1429B1Z5 • Chennai, Tamil Nadu</p>
+                  </div>
+                  <div className="text-right text-sm">
+                    <div className="font-bold">Invoice #: INV-{invoiceOrder.id}</div>
+                    <div>Order Date: {invoiceOrder.date}</div>
+                    <div className="text-green-600 font-semibold mt-1">Status: {invoiceOrder.status}</div>
+                  </div>
+                </div>
+
+                <div className="py-4 border-b text-sm">
+                  <div className="font-bold text-gray-700 mb-1">Billing & Shipping Address:</div>
+                  <div>{invoiceOrder.address?.fullName}</div>
+                  <div>{invoiceOrder.address?.street}</div>
+                  <div>{invoiceOrder.address?.city} - {invoiceOrder.address?.pincode}</div>
+                  <div>Phone: {invoiceOrder.address?.phone}</div>
+                </div>
+
+                <table className="w-full text-left text-sm my-6">
+                  <thead>
+                    <tr className="border-b bg-gray-50">
+                      <th className="p-2">Item Description</th>
+                      <th className="p-2 text-center">Qty</th>
+                      <th className="p-2 text-right">Unit Price</th>
+                      <th className="p-2 text-right">Amount</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {invoiceOrder.items?.map((item) => (
+                      <tr key={item._id || item.id} className="border-b">
+                        <td className="p-2">{item.title}</td>
+                        <td className="p-2 text-center">{item.qty}</td>
+                        <td className="p-2 text-right">₹{item.price.toLocaleString('en-IN')}</td>
+                        <td className="p-2 text-right font-semibold">₹{(item.price * item.qty).toLocaleString('en-IN')}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+
+                <div className="flex justify-end">
+                  <div className="w-64 space-y-2 text-sm">
+                    <div className="flex justify-between"><span>Subtotal:</span><span>₹{(invoiceOrder.subtotal || invoiceOrder.total).toLocaleString('en-IN')}</span></div>
+                    {invoiceOrder.discount > 0 && (
+                      <div className="flex justify-between text-green-600"><span>Coupon Discount:</span><span>-₹{invoiceOrder.discount.toLocaleString('en-IN')}</span></div>
+                    )}
+                    <div className="flex justify-between"><span>Shipping:</span><span>FREE</span></div>
+                    <div className="flex justify-between font-bold text-lg border-t pt-2">
+                      <span>Grand Total:</span>
+                      <span>₹{invoiceOrder.total.toLocaleString('en-IN')}</span>
+                    </div>
+                  </div>
+                </div>
+
+                <div className="mt-8 pt-4 border-t text-center text-xs text-gray-400">
+                  This is a computer-generated invoice backed by MongoDB. Thank you for shopping with SHOPKART!
+                </div>
+              </div>
+            </div>
+          )}
+        </div>
+      );
+    }
+
+    const root = ReactDOM.createRoot(document.getElementById('root'));
+    root.render(<App />);
+  </script>
+</body>
+</html>
